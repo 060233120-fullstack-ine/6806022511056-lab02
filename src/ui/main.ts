@@ -3,9 +3,9 @@
 // ลำดับทุกครั้ง: event → กฎ → saveItems → render
 import type { Equipment } from "../types";
 import { loadItems } from "../data/store";
-// CP5–CP6: import ฟังก์ชันที่ต้องใช้เพิ่ม เช่น
+import { addItem, listAvailable, borrowItem, returnItem, removeItem } from "../domain/borrowRules";
 // import { listAvailable, borrowItem } from "../domain/borrowRules";
-// import { saveItems } from "../data/store";
+import { saveItems } from "../data/store";
 
 // ผู้ยืมของแอปนี้
 const USER_ID = "ก้อง";
@@ -39,7 +39,8 @@ const showMessage = (text: string, kind: "error" | "info" = "error"): void => {
 
 // ---------- CP5 render ----------
 const render = (current: readonly Equipment[]): void => {
-  summary.textContent = `มีอุปกรณ์ ${current.length} รายการ`;
+  const availableCount = listAvailable(current).length;
+  summary.textContent = `มีอุปกรณ์ ${current.length} รายการ · ว่าง ${availableCount}`;
 
   // CP5: วาดรายการอุปกรณ์ใน list (ต่อยอดจาก Lab 1 CP5 ที่ใช้ for...of + createElement("li"))
   // 1. list.replaceChildren() ล้างของเก่าก่อน
@@ -50,6 +51,29 @@ const render = (current: readonly Equipment[]): void => {
   //    - ทุกปุ่มใส่ dataset.id = String(item.id)
   // 3. ใช้ textContent เท่านั้น ห้ามใช้ innerHTML กับชื่ออุปกรณ์ (XSS)
   // 4. summary บอกจำนวนที่ว่างด้วย เช่น "มีอุปกรณ์ 4 รายการ · ว่าง 2" (ใช้ listAvailable)
+
+  list.replaceChildren();
+
+  for (const item of current) {
+    const li = document.createElement("li");
+
+    const span = document.createElement("span");
+    const statusText = item.status === "available" ? "ว่าง" : `${item.borrowedBy ?? ""}ยืม`;
+    span.textContent = `${item.name} · ${statusText}`;
+
+    const button = document.createElement("button");
+    button.dataset.id = String(item.id);
+    button.dataset.action = item.status === "available" ? "borrow" : "return";
+    button.textContent = item.status === "available" ? "ยืม" : "คืน";
+
+    const del_button = document.createElement("button");
+    del_button.dataset.id = String(item.id);
+    del_button.dataset.action = "remove";
+    del_button.textContent = "ลบ";
+    
+    li.append(span, button, del_button);
+    list.append(li);
+  }
 };
 
 // ---------- CP6 event ----------
@@ -67,6 +91,56 @@ const render = (current: readonly Equipment[]): void => {
 // ทุก event ห่อด้วย try/catch แล้วแสดงข้อความ error บนหน้าจอ
 //   catch (err) { showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด") }
 // ทำสำเร็จให้ showMessage("") เพื่อซ่อนข้อความเก่า
+
+const form = document.querySelector("#add-form");
+if (!(form instanceof HTMLFormElement)) throw new Error('ไม่พบ <form id="add-form">');
+const input = document.querySelector("#new-name");
+if (!(input instanceof HTMLInputElement)) throw new Error('ไม่พบ <input id= "new-name">');
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  try {
+    items = addItem(items, input.value);
+    saveItems(items);
+    render(items);
+    input.value = "";
+    showMessage("");
+  }
+  catch (err) {
+    showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+  }
+});
+
+list.addEventListener("click", (event) => {
+  const button = event.target;
+  if (!(button instanceof HTMLButtonElement)) return;
+
+  try {
+    const id = Number(button.dataset.id);
+
+    switch (button.dataset.action) {
+      case "borrow":
+        items = borrowItem(items, id, USER_ID);
+        break;
+      case "return":
+        items = returnItem(items, id);
+        break;
+      case "remove":
+        items = removeItem(items, id);
+        break;
+      default:
+        return;
+    }
+
+    saveItems(items);
+    render(items);
+    showMessage("");
+  }
+  catch (err) {
+    showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+  }
+
+});
 
 render(items);
 showMessage(`ยืมในชื่อ ${USER_ID}`, "info");
